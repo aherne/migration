@@ -35,7 +35,7 @@ class Wrapper
         // sets migration classes instances
         $files = scandir($folder);
         foreach ($files as $classPath) {
-            if (in_array($classPath, [".", ".."])) {
+            if (!str_ends_with($classPath, ".php")) {
                 continue;
             }
             include_once $folder."/".$classPath;
@@ -55,14 +55,47 @@ class Wrapper
      */
     public function generate(): string
     {
-        $className = "Version".date("YmdHis");
-        $contents = str_replace(
-            "TemplateScript",
-            $className,
-            file_get_contents(dirname(__DIR__)."/templates/TemplateScript.php")
-        );
-        file_put_contents($this->folder."/".$className.".php", $contents);
+        $template = @file_get_contents(dirname(__DIR__)."/templates/TemplateScript.php");
+        if ($template === false) {
+            throw new Exception("Migration template could not be read");
+        }
+
+        do {
+            $className = "Version".(new \DateTimeImmutable())->format("YmdHisu");
+            $path = $this->folder."/".$className.".php";
+            $handle = $this->openMigrationFile($path);
+        } while ($handle === false && file_exists($path));
+
+        if ($handle === false) {
+            throw new Exception("Migration file could not be created: ".$path);
+        }
+
+        $contents = str_replace("TemplateScript", $className, $template);
+        try {
+            $written = 0;
+            $length = strlen($contents);
+            while ($written < $length) {
+                $bytes = @fwrite($handle, substr($contents, $written));
+                if ($bytes === false || $bytes === 0) {
+                    throw new Exception("Migration file could not be written: ".$path);
+                }
+                $written += $bytes;
+            }
+        } finally {
+            fclose($handle);
+        }
         return $className;
+    }
+
+    /**
+     * Opens a migration file for exclusive creation.
+     *
+     * @param string $path
+     * @return resource|false
+     */
+    protected function openMigrationFile(string $path)
+    {
+        return @fopen($path, "x");
     }
 
     /**
@@ -135,14 +168,15 @@ class Wrapper
     {
         try {
             $instance->up();
-            $this->cache->add($className, Status::PASSED);
-            return new Result($className, Status::PASSED);
         } catch (\Throwable $throwable) {
             $this->cache->add($className, Status::FAILED);
             $result = new Result($className, Status::FAILED);
             $result->setThrowable($throwable);
             return $result;
         }
+
+        $this->cache->add($className, Status::PASSED);
+        return new Result($className, Status::PASSED);
     }
 
     /**
@@ -156,12 +190,13 @@ class Wrapper
     {
         try {
             $instance->down();
-            $this->cache->remove($className);
-            return new Result($className, Status::PASSED);
         } catch (\Throwable $throwable) {
             $result = new Result($className, Status::FAILED);
             $result->setThrowable($throwable);
             return $result;
         }
+
+        $this->cache->remove($className);
+        return new Result($className, Status::PASSED);
     }
 }

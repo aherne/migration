@@ -75,6 +75,8 @@ class ConsoleExecutor
             }
         } catch (\Throwable $e) {
             $this->displayError($e);
+
+            exit(1); // exits for safety reasons
         }
     }
 
