@@ -2,7 +2,10 @@
 
 namespace Test\Lucinda\Migration;
 
-use Lucinda\Migration\Exception;
+use Test\Lucinda\Migration\Support\MockCache;
+use Test\Lucinda\Migration\Support\WriteFailureWrapper;
+use Test\Lucinda\Migration\Support\ReadFailureWrapper;
+use Lucinda\Migration\Exceptions\Exception;
 use Lucinda\Migration\Status;
 use Lucinda\Migration\Wrapper;
 use Lucinda\UnitTest\Validator\Arrays;
@@ -23,9 +26,35 @@ class WrapperTest
             return [
                 (new Strings($firstClassName))->assertSize(27),
                 (new Strings($secondClassName))->assertSize(27),
-                (new Strings($secondClassName))->assertNotEquals($firstClassName),
-                (new Files($folder."/".$firstClassName.".php"))->assertExists(),
-                (new Files($folder."/".$firstClassName.".php"))->assertContains("class ".$firstClassName)
+                (new Strings(
+                    $secondClassName
+                ))->assertNotEquals($firstClassName),
+                (new Files(
+                    $folder . "/" . $firstClassName . ".php"
+                ))->assertExists(),
+                (new Files(
+                    $folder . "/" . $firstClassName . ".php"
+                ))->assertContains("class " . $firstClassName)
+            ];
+        } finally {
+            $this->removeFolder($folder);
+        }
+    }
+
+    public function generatedNamespaceKeepsLedgerKey()
+    {
+        $folder = $this->createFolder();
+        try {
+            $cache = new MockCache();
+            $name = (new Wrapper($folder, $cache))->generate();
+            $wrapper = new Wrapper($folder, $cache);
+            $result = $wrapper->up($name);
+            $recorded = array_key_exists($name, $cache->read());
+            $wrapper->down($name);
+            return [
+                (new Strings($result->getClassName()))->assertEquals($name),
+                (new Booleans($recorded))->assertTrue(),
+                (new Arrays($cache->read()))->assertSize(0),
             ];
         } finally {
             $this->removeFolder($folder);
@@ -37,10 +66,30 @@ class WrapperTest
         $folder = $this->createFolder();
         try {
             $suffix = bin2hex(random_bytes(4));
-            $passedClass = $this->writeMigration($folder, false, false, "Version100".$suffix);
-            $skippedClass = $this->writeMigration($folder, false, false, "Version200".$suffix);
-            $failedClass = $this->writeMigration($folder, true, false, "Version300".$suffix);
-            $afterFailureClass = $this->writeMigration($folder, false, false, "Version400".$suffix);
+            $passedClass = $this->writeMigration(
+                $folder,
+                false,
+                false,
+                "Version100" . $suffix
+            );
+            $skippedClass = $this->writeMigration(
+                $folder,
+                false,
+                false,
+                "Version200" . $suffix
+            );
+            $failedClass = $this->writeMigration(
+                $folder,
+                true,
+                false,
+                "Version300" . $suffix
+            );
+            $afterFailureClass = $this->writeMigration(
+                $folder,
+                false,
+                false,
+                "Version400" . $suffix
+            );
             $cache = new MockCache();
             $cache->add($skippedClass, Status::PASSED);
             $cache->add($failedClass, Status::FAILED);
@@ -49,15 +98,31 @@ class WrapperTest
             $entries = $cache->read();
             return [
                 (new Arrays($results))->assertSize(2),
-                (new Strings($results[0]->getClassName()))->assertEquals($passedClass),
-                (new Strings($results[0]->getStatus()->name))->assertEquals(Status::PASSED->name),
-                (new Strings($results[1]->getClassName()))->assertEquals($failedClass),
-                (new Strings($results[1]->getStatus()->name))->assertEquals(Status::FAILED->name),
-                (new Objects($results[1]->getThrowable()))->assertInstanceOf(\RuntimeException::class),
-                (new Strings($results[1]->getThrowable()->getMessage()))->assertEquals("up failed"),
+                (new Strings(
+                    $results[0]->getClassName()
+                ))->assertEquals($passedClass),
+                (new Strings(
+                    $results[0]->getStatus()->name
+                ))->assertEquals(Status::PASSED->name),
+                (new Strings(
+                    $results[1]->getClassName()
+                ))->assertEquals($failedClass),
+                (new Strings(
+                    $results[1]->getStatus()->name
+                ))->assertEquals(Status::FAILED->name),
+                (new Objects(
+                    $results[1]->getThrowable()
+                ))->assertInstanceOf(\RuntimeException::class),
+                (new Strings(
+                    $results[1]->getThrowable()->getMessage()
+                ))->assertEquals("up failed"),
                 (new Booleans(isset($entries[$skippedClass])))->assertTrue(),
-                (new Booleans(isset($entries[$afterFailureClass])))->assertFalse(),
-                (new Strings($entries[$failedClass]->name))->assertEquals(Status::FAILED->name)
+                (new Booleans(
+                    isset($entries[$afterFailureClass])
+                ))->assertFalse(),
+                (new Strings(
+                    $entries[$failedClass]->name
+                ))->assertEquals(Status::FAILED->name)
             ];
         } finally {
             $this->removeFolder($folder);
@@ -73,7 +138,9 @@ class WrapperTest
             $cache->add($className, Status::PASSED);
             $result = (new Wrapper($folder, $cache))->down($className);
             return [
-                (new Strings($result->getStatus()->name))->assertEquals(Status::PASSED->name),
+                (new Strings(
+                    $result->getStatus()->name
+                ))->assertEquals(Status::PASSED->name),
                 (new Arrays($cache->read()))->assertNotContainsKey($className)
             ];
         } finally {
@@ -90,8 +157,12 @@ class WrapperTest
             $cache->add($className, Status::FAILED);
             $result = (new Wrapper($folder, $cache))->up($className);
             return [
-                (new Strings($result->getStatus()->name))->assertEquals(Status::PASSED->name),
-                (new Strings($cache->read()[$className]->name))->assertEquals(Status::PASSED->name)
+                (new Strings(
+                    $result->getStatus()->name
+                ))->assertEquals(Status::PASSED->name),
+                (new Strings(
+                    $cache->read()[$className]->name
+                ))->assertEquals(Status::PASSED->name)
             ];
         } finally {
             $this->removeFolder($folder);
@@ -101,7 +172,10 @@ class WrapperTest
     public function invalidFolder()
     {
         return $this->assertException(
-            fn() => new Wrapper(sys_get_temp_dir()."/missing-".bin2hex(random_bytes(8)), new MockCache()),
+            fn() => new Wrapper(
+                sys_get_temp_dir() . "/missing-" . bin2hex(random_bytes(8)),
+                new MockCache()
+            ),
             "Migration folder not found:"
         );
     }
@@ -110,8 +184,11 @@ class WrapperTest
     {
         $folder = $this->createFolder();
         try {
-            $className = "Invalid".bin2hex(random_bytes(8));
-            file_put_contents($folder."/".$className.".php", "<?php class ".$className." {}\n");
+            $className = "Invalid" . bin2hex(random_bytes(8));
+            file_put_contents(
+                $folder . "/" . $className . ".php",
+                "<?php class " . $className . " {}\n"
+            );
             return $this->assertException(
                 fn() => new Wrapper($folder, new MockCache()),
                 "must be instanceof \\Lucinda\\Migration\\Script"
@@ -125,8 +202,10 @@ class WrapperTest
     {
         $folder = $this->createFolder();
         try {
-            file_put_contents($folder."/README.txt", "not a migration");
-            return (new Objects(new Wrapper($folder, new MockCache())))->assertInstanceOf(Wrapper::class);
+            file_put_contents($folder . "/README.txt", "not a migration");
+            return (new Objects(
+                new Wrapper($folder, new MockCache())
+            ))->assertInstanceOf(Wrapper::class);
         } finally {
             $this->removeFolder($folder);
         }
@@ -176,10 +255,18 @@ class WrapperTest
             $cache = new MockCache();
             $result = (new Wrapper($folder, $cache))->up($className);
             return [
-                (new Strings($result->getStatus()->name))->assertEquals(Status::FAILED->name),
-                (new Objects($result->getThrowable()))->assertInstanceOf(\RuntimeException::class),
-                (new Strings($result->getThrowable()->getMessage()))->assertEquals("up failed"),
-                (new Strings($cache->read()[$className]->name))->assertEquals(Status::FAILED->name)
+                (new Strings(
+                    $result->getStatus()->name
+                ))->assertEquals(Status::FAILED->name),
+                (new Objects(
+                    $result->getThrowable()
+                ))->assertInstanceOf(\RuntimeException::class),
+                (new Strings(
+                    $result->getThrowable()->getMessage()
+                ))->assertEquals("up failed"),
+                (new Strings(
+                    $cache->read()[$className]->name
+                ))->assertEquals(Status::FAILED->name)
             ];
         } finally {
             $this->removeFolder($folder);
@@ -195,9 +282,15 @@ class WrapperTest
             $cache->add($className, Status::PASSED);
             $result = (new Wrapper($folder, $cache))->down($className);
             return [
-                (new Strings($result->getStatus()->name))->assertEquals(Status::FAILED->name),
-                (new Objects($result->getThrowable()))->assertInstanceOf(\RuntimeException::class),
-                (new Strings($result->getThrowable()->getMessage()))->assertEquals("down failed"),
+                (new Strings(
+                    $result->getStatus()->name
+                ))->assertEquals(Status::FAILED->name),
+                (new Objects(
+                    $result->getThrowable()
+                ))->assertInstanceOf(\RuntimeException::class),
+                (new Strings(
+                    $result->getThrowable()->getMessage()
+                ))->assertEquals("down failed"),
                 (new Arrays($cache->read()))->assertContainsKey($className)
             ];
         } finally {
@@ -214,9 +307,13 @@ class WrapperTest
             $cache->failNextRead();
             try {
                 (new Wrapper($folder, $cache))->migrate();
-                return (new Booleans(false))->assertTrue("Cache read failure did not propagate");
+                return (new Booleans(
+                    false
+                ))->assertTrue("Cache read failure did not propagate");
             } catch (\RuntimeException $exception) {
-                return (new Strings($exception->getMessage()))->assertEquals("Cache read failed");
+                return (new Strings(
+                    $exception->getMessage()
+                ))->assertEquals("Cache read failed");
             }
         } finally {
             $this->removeFolder($folder);
@@ -232,9 +329,13 @@ class WrapperTest
             $cache->failNextAdd();
             try {
                 (new Wrapper($folder, $cache))->up($className);
-                return (new Booleans(false))->assertTrue("Cache add failure did not propagate");
+                return (new Booleans(
+                    false
+                ))->assertTrue("Cache add failure did not propagate");
             } catch (\RuntimeException $exception) {
-                return (new Strings($exception->getMessage()))->assertEquals("Cache add failed");
+                return (new Strings(
+                    $exception->getMessage()
+                ))->assertEquals("Cache add failed");
             }
         } finally {
             $this->removeFolder($folder);
@@ -251,9 +352,13 @@ class WrapperTest
             $cache->failNextRemove();
             try {
                 (new Wrapper($folder, $cache))->down($className);
-                return (new Booleans(false))->assertTrue("Cache remove failure did not propagate");
+                return (new Booleans(
+                    false
+                ))->assertTrue("Cache remove failure did not propagate");
             } catch (\RuntimeException $exception) {
-                return (new Strings($exception->getMessage()))->assertEquals("Cache remove failed");
+                return (new Strings(
+                    $exception->getMessage()
+                ))->assertEquals("Cache remove failed");
             }
         } finally {
             $this->removeFolder($folder);
@@ -281,16 +386,19 @@ class WrapperTest
     public function generationReadFailure()
     {
         $folder = $this->createFolder();
-        $template = dirname(__DIR__)."/templates/TemplateScript.php";
-        $backup = $template.".backup";
-        rename($template, $backup);
         try {
-            return $this->assertException(
-                fn() => (new Wrapper($folder, new MockCache()))->generate(),
-                "Migration template could not be read"
-            );
+            $wrapper = new ReadFailureWrapper($folder, new MockCache());
+            $failed = false;
+            try {
+                $wrapper->generate();
+            } catch (Exception $exception) {
+                $failed = str_contains(
+                    $exception->getMessage(),
+                    "Migration template could not be read"
+                );
+            }
+            return (new Booleans($failed))->assertTrue();
         } finally {
-            rename($backup, $template);
             $this->removeFolder($folder);
         }
     }
@@ -303,7 +411,10 @@ class WrapperTest
         $folder = $this->createFolder();
         try {
             return $this->assertException(
-                fn() => (new WriteFailureWrapper($folder, new MockCache()))->generate(),
+                fn() => (new WriteFailureWrapper(
+                    $folder,
+                    new MockCache()
+                ))->generate(),
                 "Migration file could not be written:"
             );
         } finally {
@@ -316,7 +427,10 @@ class WrapperTest
         $folder = $this->createFolder();
         try {
             return $this->assertException(
-                fn() => (new Wrapper($folder, new MockCache()))->{$operation}("UnknownMigration"),
+                fn() => (new Wrapper(
+                    $folder,
+                    new MockCache()
+                ))->{$operation}("UnknownMigration"),
                 "UnknownMigration not known!"
             );
         } finally {
@@ -346,22 +460,28 @@ class WrapperTest
     {
         try {
             $callback();
-            return (new Booleans(false))->assertTrue("Expected exception was not thrown");
+            return (new Booleans(
+                false
+            ))->assertTrue("Expected exception was not thrown");
         } catch (Exception $exception) {
-            return (new Strings($exception->getMessage()))->assertContains($message);
+            return (new Strings(
+                $exception->getMessage()
+            ))->assertContains($message);
         }
     }
 
     private function createFolder(): string
     {
-        $folder = sys_get_temp_dir()."/lucinda-migration-wrapper-".bin2hex(random_bytes(8));
+        $folder = sys_get_temp_dir() . "/lucinda-migration-wrapper-" . bin2hex(
+            random_bytes(8)
+        );
         mkdir($folder);
         return $folder;
     }
 
     private function removeFolder(string $folder): void
     {
-        foreach (glob($folder."/*") ?: [] as $file) {
+        foreach (glob($folder . "/*") ?: [] as $file) {
             if (is_dir($file)) {
                 rmdir($file);
             } else {
@@ -376,25 +496,17 @@ class WrapperTest
         bool $failUp = false,
         bool $failDown = false,
         ?string $className = null
-    ): string
-    {
-        $className ??= "Version".date("YmdHis").bin2hex(random_bytes(4));
+    ): string {
+        $className ??= "Version" . date("YmdHis") . bin2hex(random_bytes(4));
         $up = $failUp ? "throw new \\RuntimeException('up failed');" : "";
         $down = $failDown ? "throw new \\RuntimeException('down failed');" : "";
         file_put_contents(
-            $folder."/".$className.".php",
-            "<?php\nclass ".$className." implements \\Lucinda\\Migration\\Script\n"
-            ."{\npublic function up(): void { ".$up." }\n"
-            ."public function down(): void { ".$down." }\n}\n"
+            $folder . "/" . $className . ".php",
+            "<?php\nclass " . $className . " implements \\Lucinda\\Migration" .
+                "\\Script\n"
+            . "{\npublic function up(): void { " . $up . " }\n"
+            . "public function down(): void { " . $down . " }\n}\n"
         );
         return $className;
-    }
-}
-
-class WriteFailureWrapper extends Wrapper
-{
-    protected function openMigrationFile(string $path)
-    {
-        return fopen("/dev/full", "w");
     }
 }

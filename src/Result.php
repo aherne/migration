@@ -9,15 +9,25 @@ namespace Lucinda\Migration;
  */
 class Result
 {
+    /**
+     * Fully qualified class name selected for reflection or generation
+     */
     private string $className;
+    /**
+     * Outcome or HTTP status selected for the response
+     */
     private Status $status;
+    /**
+     * Failure retained or displayed after the operation did not complete
+     */
     private ?\Throwable $throwable = null;
 
     /**
      * Saves results by name of Script class and status code
      *
-     * @param string $className
-     * @param Status $status
+     * @param string $className Fully qualified class name selected for
+     * reflection or generation
+     * @param Status $status Outcome or HTTP status selected for the response
      */
     public function __construct(string $className, Status $status)
     {
@@ -28,7 +38,8 @@ class Result
     /**
      * Sets throwable that happened when up/down fails
      *
-     * @param \Throwable $throwable
+     * @param \Throwable $throwable Failure retained or displayed after the
+     * operation did not complete
      */
     public function setThrowable(\Throwable $throwable): void
     {
@@ -38,7 +49,8 @@ class Result
     /**
      * Sets throwable that happened when up/down command failed
      *
-     * @return \Throwable|NULL
+     * @return \Throwable | NULL Failure retained or displayed after the
+     * operation did not complete
      */
     public function getThrowable(): ?\Throwable
     {
@@ -48,7 +60,8 @@ class Result
     /**
      * Gets name of Script class (corresponding to file name)
      *
-     * @return string
+     * @return string Fully qualified class name selected for reflection or
+     * generation
      */
     public function getClassName(): string
     {
@@ -58,7 +71,7 @@ class Result
     /**
      * Gets status code associated with results of up/down command
      *
-     * @return Status
+     * @return Status Outcome or HTTP status selected for the response
      */
     public function getStatus(): Status
     {

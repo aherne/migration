@@ -22,7 +22,9 @@ class ResultTest
     public function setThrowable()
     {
         $this->result->setThrowable(new \Exception("test"));
-        return (new Objects($this->result->getThrowable()))->assertInstanceOf(\Exception::class);
+        return (new Objects(
+            $this->result->getThrowable()
+        ))->assertInstanceOf(\Exception::class);
     }
 
 
@@ -30,19 +32,25 @@ class ResultTest
     {
         return [
             (new Booleans($this->initialThrowable === null))->assertTrue(),
-            (new Strings($this->result->getThrowable()->getMessage()))->assertEquals("test")
+            (new Strings(
+                $this->result->getThrowable()->getMessage()
+            ))->assertEquals("test")
         ];
     }
 
 
     public function getClassName()
     {
-        return (new Strings($this->result->getClassName()))->assertEquals("Foo\\Bar");
+        return (new Strings(
+            $this->result->getClassName()
+        ))->assertEquals("Foo\\Bar");
     }
 
 
     public function getStatus()
     {
-        return (new Strings($this->result->getStatus()->name))->assertEquals(Status::FAILED->name);
+        return (new Strings(
+            $this->result->getStatus()->name
+        ))->assertEquals(Status::FAILED->name);
     }
 }

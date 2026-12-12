@@ -2,30 +2,43 @@
 
 namespace Lucinda\Migration;
 
+use Lucinda\Migration\Exceptions\Exception;
+
 /**
  * Performs migration process based on XML received
  */
 class Wrapper
 {
+    /**
+     * Directory containing the migration implementation files
+     */
     private string $folder;
     /**
+     * Migration instances indexed by migration name
+     *
      * @var array<string,Script>
      */
     private array $instances = [];
+    /**
+     * Ledger recording the status of previously executed migrations
+     */
     private Cache $cache;
 
     /**
      * Sets up Cache and Script instances based on migration path received
      *
-     * @param  string $folder
-     * @param  Cache  $cache
-     * @throws Exception
+     * @param string $folder Directory containing the migration implementation
+     * files
+     * @param Cache $cache Ledger recording the status of previously executed
+     * migrations
+     * @throws Exception If   construct cannot complete with the supplied
+     * dependencies
      */
     public function __construct(string $folder, Cache $cache)
     {
         // sets folder that stores migrations
         if (!file_exists($folder) || !is_dir($folder)) {
-            throw new Exception("Migration folder not found: ".$folder);
+            throw new Exception("Migration folder not found: " . $folder);
         }
         $this->folder = $folder;
 
@@ -38,36 +51,49 @@ class Wrapper
             if (!str_ends_with($classPath, ".php")) {
                 continue;
             }
-            include_once $folder."/".$classPath;
-            $className = str_replace(".php", "", $classPath);
-            $object = new $className();
-            if (!($object instanceof Script)) {
-                throw new Exception($className." must be instanceof \Lucinda\Migration\Script");
-            }
-            $this->instances[$className] = $object;
+            $loader = new ScriptLoader($folder . "/" . $classPath);
+            $this->instances[$loader->getName()] = $loader->getScript();
         }
+    }
+
+    /**
+     * Returns the source template used by generation
+     *
+     * @return string Absolute template path, overridable for controlled I/O
+     */
+    protected function getTemplatePath(): string
+    {
+        return __DIR__ . '/Templates/TemplateScript.php';
     }
 
     /**
      * Generates a migration class
      *
-     * @return string
+     * @return string Resolved generate produced by this wrapper
+     * @throws Exception If generate cannot complete with the supplied
+     * dependencies
      */
     public function generate(): string
     {
-        $template = @file_get_contents(dirname(__DIR__)."/templates/TemplateScript.php");
+        $template = @file_get_contents(
+            $this->getTemplatePath()
+        );
         if ($template === false) {
             throw new Exception("Migration template could not be read");
         }
 
         do {
-            $className = "Version".(new \DateTimeImmutable())->format("YmdHisu");
-            $path = $this->folder."/".$className.".php";
+            $className = "Version" . (new \DateTimeImmutable())->format(
+                "YmdHisu"
+            );
+            $path = $this->folder . "/" . $className . ".php";
             $handle = $this->openMigrationFile($path);
         } while ($handle === false && file_exists($path));
 
         if ($handle === false) {
-            throw new Exception("Migration file could not be created: ".$path);
+            throw new Exception(
+                "Migration file could not be created: " . $path
+            );
         }
 
         $contents = str_replace("TemplateScript", $className, $template);
@@ -77,7 +103,9 @@ class Wrapper
             while ($written < $length) {
                 $bytes = @fwrite($handle, substr($contents, $written));
                 if ($bytes === false || $bytes === 0) {
-                    throw new Exception("Migration file could not be written: ".$path);
+                    throw new Exception(
+                        "Migration file could not be written: " . $path
+                    );
                 }
                 $written += $bytes;
             }
@@ -90,8 +118,9 @@ class Wrapper
     /**
      * Opens a migration file for exclusive creation.
      *
-     * @param string $path
-     * @return resource|false
+     * @param string $path Filesystem path inspected or loaded by this operation
+     * @return resource | false Resolved open migration file produced by this
+     * wrapper
      */
     protected function openMigrationFile(string $path)
     {
@@ -99,16 +128,22 @@ class Wrapper
     }
 
     /**
-     * Runs all remaining migration Script-s (those whose Status is PENDING/FAILED) and returns results
+     * Runs all remaining migration Script-s (those whose Status is
+     * PENDING/FAILED) and returns results
      *
-     * @return Result[]
+     * @return Result[] Assertion result carrying the check outcome and
+     * diagnostic label
      */
     public function migrate(): array
     {
         $output = [];
         $cacheEntries = $this->cache->read();
-        foreach ($this->instances as $className=>$instance) {
-            if (!isset($cacheEntries[$className]) || $cacheEntries[$className]==Status::FAILED) {
+        foreach ($this->instances as $className => $instance) {
+            if (
+                !isset(
+                    $cacheEntries[$className]
+                ) || $cacheEntries[$className] == Status::FAILED
+            ) {
                 $result = $this->goUp($className, $instance);
                 $output[] = $result;
                 if ($result->getThrowable()) {
@@ -120,38 +155,52 @@ class Wrapper
     }
 
     /**
-     * Runs DOWN (roll back) command migration Script (whose Status is PASSED) and returns result
+     * Runs DOWN (roll back) command migration Script (whose Status is PASSED)
+     * and returns result
      *
-     * @param  string $className
-     * @return ?Result
-     * @throws Exception
+     * @param string $className Fully qualified class name selected for
+     * reflection or generation
+     * @return ?Result Assertion result carrying the check outcome and
+     * diagnostic label
+     * @throws Exception If down cannot complete with the supplied dependencies
      */
     public function down(string $className): ?Result
     {
         if (!isset($this->instances[$className])) {
-            throw new Exception($className." not known!");
+            throw new Exception($className . " not known!");
         }
         $cacheEntries = $this->cache->read();
-        if (isset($cacheEntries[$className]) && $cacheEntries[$className]==Status::PASSED) {
+        if (
+            isset(
+                $cacheEntries[$className]
+            ) && $cacheEntries[$className] == Status::PASSED
+        ) {
             return $this->goDown($className, $this->instances[$className]);
         }
         throw new Exception("Migration class not found or not in PASSED state");
     }
 
     /**
-     * Runs UP (commit) command migration Script (whose Status is PENDING/FAILED) and returns result
+     * Runs UP (commit) command migration Script (whose Status is
+     * PENDING/FAILED) and returns result
      *
-     * @param  string $className
-     * @return ?Result
-     * @throws Exception
+     * @param string $className Fully qualified class name selected for
+     * reflection or generation
+     * @return ?Result Assertion result carrying the check outcome and
+     * diagnostic label
+     * @throws Exception If up cannot complete with the supplied dependencies
      */
     public function up(string $className): ?Result
     {
         if (!isset($this->instances[$className])) {
-            throw new Exception($className." not known!");
+            throw new Exception($className . " not known!");
         }
         $cacheEntries = $this->cache->read();
-        if (!isset($cacheEntries[$className]) || $cacheEntries[$className]==Status::FAILED) {
+        if (
+            !isset(
+                $cacheEntries[$className]
+            ) || $cacheEntries[$className] == Status::FAILED
+        ) {
             return $this->goUp($className, $this->instances[$className]);
         }
         throw new Exception("Migration class already in PASSED state");
@@ -160,9 +209,12 @@ class Wrapper
     /**
      * Executes UP (commit) command on Script, updates Cache and returns Result
      *
-     * @param  string $className
-     * @param  Script $instance
-     * @return Result
+     * @param string $className Fully qualified class name selected for
+     * reflection or generation
+     * @param Script $instance Migration implementation whose up or down
+     * operation is executed
+     * @return Result Assertion result carrying the check outcome and diagnostic
+     * label
      */
     private function goUp(string $className, Script $instance): Result
     {
@@ -180,11 +232,15 @@ class Wrapper
     }
 
     /**
-     * Executes DOWN (roll back) command on Script, updates Cache and returns Result
+     * Executes DOWN (roll back) command on Script, updates Cache and returns
+     * Result
      *
-     * @param  string $className
-     * @param  Script $instance
-     * @return Result
+     * @param string $className Fully qualified class name selected for
+     * reflection or generation
+     * @param Script $instance Migration implementation whose up or down
+     * operation is executed
+     * @return Result Assertion result carrying the check outcome and diagnostic
+     * label
      */
     private function goDown(string $className, Script $instance): Result
     {

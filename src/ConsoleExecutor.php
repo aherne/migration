@@ -2,6 +2,7 @@
 
 namespace Lucinda\Migration;
 
+use Lucinda\Migration\Exceptions\Exception;
 use Lucinda\Console\BackgroundColor;
 use Lucinda\Console\FontStyle;
 use Lucinda\Console\Table;
@@ -12,14 +13,21 @@ use Lucinda\Console\Text;
  */
 class ConsoleExecutor
 {
+    /**
+     * Whether output targets a Windows command environment
+     */
     private bool $isWindows = false;
+    /**
+     * Migration coordinator retained while console operations are dispatched
+     */
     private Wrapper $wrapper;
 
     /**
-     * Registers migration objects based on folder they are located into and cache table
+     * Registers migration objects based on folder they are located into and
+     * cache table
      *
      * @param string $folder Absolute location of migration files folder
-     * @param Cache  $cache  Cache holding migrations progress
+     * @param Cache $cache Cache holding migrations progress
      */
     public function __construct(string $folder, Cache $cache)
     {
@@ -41,26 +49,29 @@ class ConsoleExecutor
     }
 
     /**
-     * Executes a migration operation and displays results on console. Program accepts following operations:
-     * - migrate (default): executes "up" command for all Script-s whose status is PENDING or FAILED and returns results
-     * - up: executes "up" command for Script whose status is PENDING or FAILED and returns result
-     * - down: executes "down" command for Script by class name whose status is PASSED and returns result
-     * - generate: generates a new migration class in migrations folder and returns its name
+     * Executes a migration operation and displays results on console. Program
+     * accepts following operations: - migrate (default): executes "up" command
+     * for all Script-s whose status is PENDING or FAILED and returns results -
+     * up: executes "up" command for Script whose status is PENDING or FAILED
+     * and returns result - down: executes "down" command for Script by class
+     * name whose status is PASSED and returns result - generate: generates a
+     * new migration class in migrations folder and returns its name
      *
      * @param string $operation Name of operation to execute
-     * @param string $className Migration class name operation should be focused on
+     * @param string $className Migration class name operation should be focused
+     * on
      */
-    public function execute(string $operation, string $className=""): void
+    public function execute(string $operation, string $className = ""): void
     {
         try {
             switch ($operation) {
                 case "generate":
                     $className = $this->wrapper->generate();
-                    echo $className.PHP_EOL;
+                    echo $className . PHP_EOL;
                     break;
                 case "migrate":
                     $results = $this->wrapper->migrate();
-                    echo $this->formatMultipleResults($results)."\n";
+                    echo $this->formatMultipleResults($results) . "\n";
                     break;
                 case "up":
                 case "down":
@@ -68,10 +79,10 @@ class ConsoleExecutor
                         throw new Exception("Class name not supplied!");
                     }
                     $result = $this->wrapper->$operation($className);
-                    echo $this->formatSingleResult($result)."\n";
+                    echo $this->formatSingleResult($result) . "\n";
                     break;
                 default:
-                    throw new Exception("Unsupported operation: ".$operation);
+                    throw new Exception("Unsupported operation: " . $operation);
             }
         } catch (\Throwable $e) {
             $this->displayError($e);
@@ -83,15 +94,19 @@ class ConsoleExecutor
     /**
      * Parses list of migration results into a console table
      *
-     * @param  Result[] $results
-     * @return Table
-     * @throws \Exception
+     * @param Result[] $results Results accumulated in execution order
+     * @return Table Resolved format multiple results produced by this console
+     * executor
+     * @throws \Exception If format multiple results cannot complete with the
+     * supplied dependencies
      */
     private function formatMultipleResults(array $results): Table
     {
-        $table = new Table($this->getDecoratedColumns(["Class", "Status", "Message"]));
+        $table = new Table(
+            $this->getDecoratedColumns(["Class", "Status", "Message"])
+        );
         foreach ($results as $result) {
-            if ($result->getStatus()==Status::FAILED) {
+            if ($result->getStatus() == Status::FAILED) {
                 $table->addRow(
                     [
                     $result->getClassName(),
@@ -115,14 +130,16 @@ class ConsoleExecutor
     /**
      * Parses a migration result into a console table
      *
-     * @param  Result $result
-     * @return Table
-     * @throws \Exception
+     * @param Result $result Result produced by the completed operation
+     * @return Table Resolved format single result produced by this console
+     * executor
+     * @throws \Exception If format single result cannot complete with the
+     * supplied dependencies
      */
     private function formatSingleResult(Result $result): Table
     {
         $table = new Table($this->getDecoratedColumns(["Status", "Message"]));
-        if ($result->getStatus()==Status::FAILED) {
+        if ($result->getStatus() == Status::FAILED) {
             $table->addRow(
                 [
                 $this->getDecoratedStatus($result->getStatus()),
@@ -143,8 +160,9 @@ class ConsoleExecutor
     /**
      * Styles columns for console (unless OS is windows)
      *
-     * @param  string[] $columns
-     * @return array<int, Text|string>
+     * @param string[] $columns Column definitions used by the current operation
+     * @return array<int, Text | string> Console-formatting wrappers applied to
+     * migration result columns
      */
     private function getDecoratedColumns(array $columns): array
     {
@@ -170,8 +188,9 @@ class ConsoleExecutor
     /**
      * Styles migration Status-es for console (unless OS is windows)
      *
-     * @param  Status $statusCode
-     * @return string|Text
+     * @param Status $statusCode Execution status associated with the selected
+     * migration or response
+     * @return string|Text Console-formatted labels indexed by migration status
      */
     private function getDecoratedStatus(Status $statusCode): string|Text
     {
@@ -193,7 +212,7 @@ class ConsoleExecutor
             }
             return $text;
         } else {
-            return match($statusCode) {
+            return match ($statusCode) {
                 Status::PENDING => "PENDING",
                 Status::FAILED => "FAILED",
                 Status::PASSED => "PASSED"
@@ -204,7 +223,8 @@ class ConsoleExecutor
     /**
      * Displays error to caller
      *
-     * @param \Throwable $throwable
+     * @param \Throwable $throwable Failure retained or displayed after the
+     * operation did not complete
      */
     private function displayError(\Throwable $throwable): void
     {
@@ -212,9 +232,10 @@ class ConsoleExecutor
             $text = new Text(" ERROR ");
             $text->setFontStyle(FontStyle::BOLD);
             $text->setBackgroundColor(BackgroundColor::LIGHT_RED);
-            echo $text->getStyledValue()." ".$throwable->getMessage().PHP_EOL;
+            echo $text->getStyledValue() . " " . $throwable->getMessage()
+                . PHP_EOL;
         } else {
-            echo "ERROR: ".$throwable->getMessage().PHP_EOL;
+            echo "ERROR: " . $throwable->getMessage() . PHP_EOL;
         }
     }
 }
